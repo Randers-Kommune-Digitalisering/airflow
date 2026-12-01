@@ -7,7 +7,7 @@ from airflow.exceptions import AirflowFailException
 from airflow.models import Variable
 from airflow.operators.python import get_current_context
 from utils.config_validation import get_missing_or_empty_keys, resolve_month_interval
-from dags.utils.attachment_uid_imap_hook import AttachmentUidImapHook
+from utils.attachment_uid_imap_hook import AttachmentUidImapHook
 from airflow.providers.smtp.hooks.smtp import SmtpHook
 
 from dag_eindkomst.eindkomst_data import (
