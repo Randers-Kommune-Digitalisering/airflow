@@ -30,7 +30,7 @@ def sync_value_lists(config_text: str) -> None:
             origin = entry["origin"]
             # Entries provide values inline, through an Airflow Variable, or from an approved HTTPS URL
             if origin == "values":
-                values = entry["values"]
+                values = _values(entry["values"])
 
             elif origin == "airflow":
                 source = Variable.get(entry["airflow"], default_var=None)
@@ -99,7 +99,7 @@ def _config(config_text: str) -> tuple[list[dict], set[str], str]:
     return entries, allowed_hosts, created_by
 
 
-def _url_values(url: str, session: requests.Session) -> list[str]:
+def _url_values(url: str, session: requests.Session) -> list[str] | list[dict[str, str]]:
     return _values(_url_json(url, session))
 
 
@@ -144,17 +144,31 @@ def _json(text: str) -> object:
         raise ValueError("Invalid JSON in value-list configuration or source") from exc
 
 
-def _values(data: object) -> list[str]:
+def _values(data: object) -> list[str] | list[dict[str, str]]:
     """
-    Validate a non-empty array of non-blank strings.
+    Validate a non-empty list of strings or key/value objects.
 
     :param data: Decoded source value to validate.
-    :return: The validated list of strings.
-    :raises ValueError: If data is not a non-empty list of non-blank strings.
+    :return: The validated list of strings or key/value objects.
+    :raises ValueError: If data is not a supported non-empty list of non-blank strings.
     """
-    if not isinstance(data, list) or not data or any(
-        not isinstance(value, str) or not value.strip() for value in data
-    ):
-        raise ValueError("Value-list sources must be non-empty JSON arrays of non-blank strings")
+    if not isinstance(data, list) or not data:
+        raise ValueError("Value-list sources must be non-empty JSON arrays")
 
-    return data
+    if all(isinstance(value, str) and value.strip() for value in data):
+        return data
+
+    if all(
+        isinstance(item, dict)
+        and set(item) == {"key", "value"}
+        and isinstance(item["key"], str)
+        and item["key"].strip()
+        and isinstance(item["value"], str)
+        and item["value"].strip()
+        for item in data
+    ):
+        return data
+
+    raise ValueError(
+        "Value-list sources must be arrays of non-blank strings or objects with non-blank string key and value fields",
+    )
