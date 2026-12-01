@@ -14,14 +14,14 @@ DAG'en kører dagligt og udfører følgende trin:
 - Validerer konfigurationen, værdilisterne og alle datakilder, inden der sendes opdateringer til X-Flow.
 - Henter værdier fra én af tre kilder: værdier direkte i konfigurationen, en anden Airflow-variabel eller en JSON-fil fra en godkendt HTTPS-vært.
 - Erstatter hver konfigureret værdiliste via X-Flow API'et. DAG'en henter ikke den eksisterende liste og fletter ikke værdier sammen med den nye liste.
-- Opretter hvert listeelement med en fortløbende `key` og `indeks`. Værdien fra `created_by` angives som `oprettetAf`.
+- Opretter hvert listeelement med en fortløbende `indeks`. For lister af strenge bruges indeks også som `key`; for lister af `key`/`value`-objekter bruges den angivne `key`. Værdien fra `created_by` angives som `oprettetAf`.
 
 **Dataflow:**
 - Airflow-variabel / godkendt HTTPS-kilde → validerede værdier → PUT til X-Flow-værdiliste
 
 **Bemærk:**
-- Kilden skal være en ikke-tom JSON-liste med strenge, der ikke kun består af mellemrum. Tomme lister kan derfor ikke bruges til at rydde en værdiliste.
-- Rækkefølgen afgør de fortløbende `key`- og `indeks`-værdier. Kontrollér i et testmiljø, hvordan ændringer af nøgler påvirker eventuelle referencer til værdilisten.
+- Kilden skal være en ikke-tom JSON-liste med ikke-blanke strenge eller en ikke-tom JSON-liste af objekter, der hver har præcis de ikke-blanke strengfelter `key` og `value`. Tomme lister kan derfor ikke bruges til at rydde en værdiliste.
+- Rækkefølgen afgør de fortløbende `indeks`-værdier. For lister af strenge bruges disse indeks også som `key`; for objekter i en liste bevares den angivne `key`. Kontrollér i et testmiljø, hvordan ændringer af nøgler påvirker eventuelle referencer til værdilisten.
 - Alle kilder valideres før første opdatering. Opdateringer af flere værdilister er dog ikke en samlet transaktion. Hvis en senere opdatering fejler, kan tidligere lister allerede være erstattet. En genkørsel sender de fulde lister igen.
 - URL-kilder skal bruge HTTPS på port 443 uden loginoplysninger, query string eller fragment. Omdirigeringer og IP-adresser afvises. Begræns også udgående netværkstrafik med en netværksbaseret allow-list.
 - Brug kun ikke-følsomme opslagstekster. Medtag ikke personoplysninger eller hemmeligheder i konfigurationen eller kilderne. DAG'en logger ikke værdierne eller API-tokenet.
@@ -61,6 +61,14 @@ Eksempel:
       "values": ["one", "two"]
     },
     {
+      "list_id": "1e527b30-5b58-4eaf-82a5-b1413e026be9",
+      "origin": "values",
+      "values": [
+        {"key": "key-one", "value": "one"},
+        {"key": "key-two", "value": "two"}
+      ]
+    },
+    {
       "list_id": "80362131-e79e-44f6-818a-acdd5fca9ce6",
       "origin": "url",
       "url": "https://raw.githubusercontent.com/organization/repository/main/list.json"
@@ -78,9 +86,10 @@ Eksempel:
 - `allowed_url_hosts` indeholder præcise DNS-værtsnavne, ikke URL-adresser eller origins. Angiv `[]`, hvis der ikke bruges URL-kilder.
 - `sync` indeholder en eller flere værdilister. Hver `list_id` skal være værdilistens UUID i X-Flow.
 - `origin` kan være `values`, `url` eller `airflow`. Hvert element skal have præcis det tilsvarende kildefelt: `values`, `url` eller `airflow`.
-- Ved `values` angives værdierne direkte som en JSON-liste af strenge.
-- Ved `url` skal svaret være en JSON-liste af strenge på højst 1 MB. URL'ens værtsnavn skal være med i `allowed_url_hosts`.
-- Ved `airflow` angiver `airflow` navnet på en anden Airflow-variabel, der indeholder en JSON-liste af strenge.
+- Alle kilder (`values`, `url` og `airflow`) kan indeholde en JSON-liste af strenge eller en JSON-liste af objekter, der hver har præcis strengfelterne `key` og `value`.
+- Ved `values` angives værdierne direkte. For lister af `key`/`value`-objekter bevares `key`-feltet som X-Flow-`key`; for lister af strenge bruges fortløbende indeks.
+- Ved `url` skal svaret være en JSON-liste på højst 1 MB. URL'ens værtsnavn skal være med i `allowed_url_hosts`.
+- Ved `airflow` angiver `airflow` navnet på en anden Airflow-variabel, der indeholder en JSON-liste.
 - Erstat eksempel-UUID'erne og kildeoplysningerne med de værdier, der gælder for installationen.
 
 ### Eksterne Python-pakker

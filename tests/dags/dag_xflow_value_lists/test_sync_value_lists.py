@@ -5,6 +5,7 @@ import pytest
 import requests
 
 from dag_xflow_value_lists import sync_value_lists as module
+from dag_xflow_value_lists.xflow_client import BaseHook
 
 
 LIST_ONE = "f00f8e6e-13c4-48ef-a36c-6c238910a543"
@@ -59,7 +60,7 @@ def mock_network(monkeypatch):
     FakeSession.instances = []
     monkeypatch.setattr(module.requests, "Session", FakeSession)
     monkeypatch.setattr(
-        module.BaseHook,
+        BaseHook,
         "get_connection",
         lambda conn_id: SimpleNamespace(host="https://api.test.xflow.dk/", password="secret"),
     )
@@ -111,10 +112,56 @@ def test_created_by_is_read_from_runtime_config():
     assert [item["oprettetAf"] for item in items] == ["value-list-job", "value-list-job"]
 
 
+def test_key_value_objects_preserve_keys_for_all_sources(monkeypatch):
+    airflow_values = [{"key": "airflow-key", "value": "airflow value"}]
+    url_values = [{"key": "url-key", "value": "url value"}]
+    inline_values = [
+        {"key": "inline-key", "value": "inline value"},
+        {"key": "inline-key-2", "value": "second inline value"},
+    ]
+    monkeypatch.setattr(
+        module.Variable,
+        "get",
+        lambda key, default_var=None: json.dumps(airflow_values) if key == "source_values" else default_var,
+    )
+    monkeypatch.setattr(
+        FakeSession,
+        "get",
+        lambda self, url, **kwargs: FakeResponse(json.dumps(url_values).encode()),
+    )
+    entries = [
+        inline(values=inline_values),
+        {"list_id": LIST_TWO, "origin": "url", "url": SOURCE_URL},
+        {"list_id": LIST_THREE, "origin": "airflow", "airflow": "source_values"},
+    ]
+
+    module.sync_value_lists(config(entries, ["raw.githubusercontent.com"]))
+
+    destination = FakeSession.instances[-1]
+    sent_items = [call[2]["json"]["ValueListData"] for call in destination.calls]
+    assert [
+        [(item["key"], item["value"], item["indeks"]) for item in items]
+        for items in sent_items
+    ] == [
+        [("inline-key", "inline value", "1"), ("inline-key-2", "second inline value", "2")],
+        [("url-key", "url value", "1")],
+        [("airflow-key", "airflow value", "1")],
+    ]
+
+
 @pytest.mark.parametrize("entries,hosts", [
     ([inline(values=[])], []),
     ([inline(values=[" "])], []),
     ([inline(values=[1])], []),
+    ([inline(values={})], []),
+    ([inline(values={" ": "one"})], []),
+    ([inline(values={"one": " "})], []),
+    ([inline(values={"one": 1})], []),
+    ([inline(values=[{"key": "one"}])], []),
+    ([inline(values=[{"key": "one", "value": "two", "other": "three"}])], []),
+    ([inline(values=[{"key": " ", "value": "two"}])], []),
+    ([inline(values=[{"key": "one", "value": " "}])], []),
+    ([inline(values=["one", {"key": "two", "value": "three"}])], []),
     ([{"list_id": LIST_ONE, "origin": [], "values": ["one"]}], []),
     ([inline(), inline()], []),
     ([{"list_id": LIST_ONE, "origin": "url", "url": SOURCE_URL}], []),

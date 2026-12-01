@@ -29,7 +29,7 @@ def run_sync() -> None:
     if not config:
         raise ValueError(f"Variable '{VAR_NAME}' is missing or empty")
 
-    sync_value_lists(config)
+    sync_value_lists(config_text=config)
 
 
 with DAG(
