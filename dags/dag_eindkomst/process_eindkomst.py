@@ -1,13 +1,14 @@
 import logging
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from airflow.exceptions import AirflowFailException
-from airflow.hooks.base import BaseHook
 from airflow.models import Variable
 from airflow.operators.python import get_current_context
-from rkdigi.email_handling import EmailReader, EmailSender
 from utils.config_validation import get_missing_or_empty_keys, resolve_month_interval
-from utils.mail_attachments import find_latest_attachment
+from dags.utils.attachment_uid_imap_hook import AttachmentUidImapHook
+from airflow.providers.smtp.hooks.smtp import SmtpHook
 
 from dag_eindkomst.eindkomst_data import (
     extract_cpr_se_pairs_from_txt,
@@ -42,7 +43,7 @@ def process_eindkomst() -> None:
             f"SKAT client configuration is missing required keys: {', '.join(missing_skat_keys)}"
         )
 
-    eindkomst_required_keys = ("sender_email", "recipient_emails", "smtp_server", "imap_server")
+    eindkomst_required_keys = ("recipient_emails",)
     missing_eindkomst_keys = get_missing_or_empty_keys(eindkomst_runtime_config, eindkomst_required_keys)
     if missing_eindkomst_keys:
         raise AirflowFailException(
@@ -54,36 +55,27 @@ def process_eindkomst() -> None:
 
     logger.info(f"eIndkomst date range: {start_month} -> {end_month}")
 
-    sender = eindkomst_runtime_config["sender_email"]
     recipients = eindkomst_runtime_config["recipient_emails"]
-    smtp_server = eindkomst_runtime_config["smtp_server"]
-    imap_server = eindkomst_runtime_config["imap_server"]
-
     virksomhed_se_nummer_identifikator = skat_client_config["virksomhed_se_nummer_identifikator"]
-    abonnement_type_kode = skat_client_config.get("abonnement_type_kode")
-    abonnent_type_kode = skat_client_config.get("abonnent_type_kode")
-    adgang_formaal_type_kode = skat_client_config.get("adgang_formaal_type_kode")
+    abonnement_type_kode = skat_client_config["abonnement_type_kode"]
+    abonnent_type_kode = skat_client_config["abonnent_type_kode"]
+    adgang_formaal_type_kode = skat_client_config["adgang_formaal_type_kode"]
 
-    eindkomst_imap_conn = BaseHook.get_connection("eindkomst_imap")
-    if not eindkomst_imap_conn.login or not eindkomst_imap_conn.password:
-        raise AirflowFailException("eIndkomst IMAP credentials are not configured.")
+    with AttachmentUidImapHook(imap_conn_id="eindkomst_imap") as imap:
+        matches = imap.retrieve_mail_attachments(
+            r"(?i)^eindkomst.*\.txt$",  # Regex pattern to match eIndkomst input files
+            check_regex=True,
+            latest_only=True,
+            mail_folder="INBOX",
+            mail_filter="UNSEEN",  # Only retrieve unseen/new mails
+            not_found_mode="raise",
+        )
+        uid = imap.matched_uid
+        if uid is None:
+            raise AirflowFailException("Could not identify the eIndkomst input mail for deletion.")
 
-    email_reader = EmailReader(
-        email=eindkomst_imap_conn.login,
-        password=eindkomst_imap_conn.password,
-        imap_server=imap_server,
-    )
-    found = find_latest_attachment(
-        email_reader=email_reader,
-        criteria="UNSEEN",
-        extensions=(".txt",),
-        filename_prefixes=("eindkomst",))
-
-    if not found:
-        raise AirflowFailException("No eIndkomst text attachment found in the mailbox.")
-
-    uid, filename, content_bytes = found
-    logger.info(f"Found attachment: {filename} (UID: {uid.decode()}) with size {len(content_bytes)} bytes")
+    filename, content_bytes = matches[0]
+    logger.info(f"Found attachment: {filename} with size {len(content_bytes)} bytes")
 
     try:
         cpr_se_pairs = extract_cpr_se_pairs_from_txt(content=content_bytes)
@@ -126,17 +118,27 @@ def process_eindkomst() -> None:
 
         filename = f"eIndkomst_{start_month}_til_{end_month}_{report_date}.xlsx"
 
-        EmailSender(smtp_server=smtp_server).send_email(
-            sender=sender,
-            recipients=recipients,
-            subject=f"eIndkomst: Indkomstoplysninger ({start_month} - {end_month})",
-            body="Indkomstoplysninger er vedhæftet som Excel.",
-            attachments=[(filename, write_eindkomst_report_excel_bytes(rows=rows, columns=columns, column_descriptions=column_descriptions))],
-        )
+        # Create a temporary directory for the report file
+        with TemporaryDirectory(prefix="eindkomst-report-") as temp_dir:
+            report_path = Path(temp_dir) / filename
+            report_path.write_bytes(
+                write_eindkomst_report_excel_bytes(
+                    rows=rows, columns=columns, column_descriptions=column_descriptions
+                )
+            )
+            # Send the report via email using the SMTP hook
+            with SmtpHook(smtp_conn_id="eindkomst_smtp") as smtp:
+                smtp.send_email_smtp(
+                    to=recipients,
+                    subject=f"eIndkomst: Indkomstoplysninger ({start_month} - {end_month})",
+                    html_content="<p>Indkomstoplysninger er vedhæftet som Excel.</p>",
+                    files=[str(report_path)],
+                )
         logger.info("eIndkomst report sent successfully.")
     except Exception as error:
         raise AirflowFailException("Failed to process eIndkomst report.") from error
     finally:
-        # Make sure to delete the processed input email
-        email_reader.delete_email_by_uid(uid=uid, mailbox="INBOX", expunge=True)
-        logger.info("Deleted processed eIndkomst input email from INBOX.")
+        with AttachmentUidImapHook(imap_conn_id="eindkomst_imap") as imap:
+            # Make sure to delete the processed input email
+            imap.delete_email_by_uid(uid=uid, mailbox="INBOX", expunge=True)
+        logger.info("Deleted processed eIndkomst input mail from INBOX.")
