@@ -16,11 +16,10 @@ from airflow.www.auth import has_access
 DAG_ID = "process_sensitive_file"
 REDIS_TTL_SECONDS = 180
 
-# Registers plugins/templates as a Jinja template folder
 bp = Blueprint(
     "file_processor",
     __name__,
-    template_folder="templates",
+    template_folder=".",
 )
 
 
@@ -67,7 +66,7 @@ class FileProcessorView(BaseView):
 
             return jsonify({"run_id": run_id})
 
-        return self.render_template("file_processor/upload.html")
+        return self.render_template("upload.html")
 
     @expose("/status/<run_id>", methods=["GET"])
     @has_access([(permissions.ACTION_CAN_READ, permissions.RESOURCE_WEBSITE)])
