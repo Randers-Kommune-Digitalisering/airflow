@@ -4,6 +4,7 @@ x-airflow-common:
   build: .
   environment:
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CELERY__BROKER_URL: redis://:localredispassword@airflow-redis:6379/0
     AIRFLOW__CORE__FERNET_KEY: ''
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
     AIRFLOW__CORE__LOAD_EXAMPLES: 'False'
@@ -21,6 +22,7 @@ x-airflow-common:
     PYTHONPATH: /opt/airflow/dags/repo/dags
   volumes:
     - ./dags:/opt/airflow/dags/repo/dags
+    - ./plugins:/opt/airflow/plugins
   user: "${AIRFLOW_UID:-50000}:0"
   depends_on:
     airflow-postgres:
@@ -71,6 +73,14 @@ services:
     depends_on:
       airflow-init:
         condition: service_completed_successfully
+
+  airflow-redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--requirepass", "localredispassword"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "localredispassword", "ping"]
+      interval: 5s
+      retries: 5
 
   external-postgres:
     image: postgres:13

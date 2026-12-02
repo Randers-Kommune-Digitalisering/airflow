@@ -1,0 +1,83 @@
+{% extends base_template %}
+
+{% block content %}
+<div class="container" style="max-width: 600px; margin-top: 30px;">
+    <h2>Eindkomst File Processor</h2>
+
+    <form id="uploadForm" method="post" enctype="multipart/form-data">
+        <input type="hidden" id="csrf_token" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="form-group">
+            <input type="file" id="fileInput" name="file" class="form-control" required>
+        </div>
+
+        <button type="submit" id="uploadBtn" class="btn btn-primary">
+            Upload &amp; Run
+        </button>
+    </form>
+
+    <div id="statusBox" style="margin-top: 20px; display: none;" class="alert alert-info">
+        <span id="statusText"></span>
+    </div>
+</div>
+
+<script>
+document.getElementById("uploadForm").addEventListener("submit", async function (e) {
+    e.preventDefault();
+
+    const fileInput = document.getElementById("fileInput");
+    const btn = document.getElementById("uploadBtn");
+    const statusBox = document.getElementById("statusBox");
+    const statusText = document.getElementById("statusText");
+
+    if (!fileInput.files.length) return;
+
+    btn.disabled = true;
+    statusBox.className = "alert alert-info";
+    statusBox.style.display = "block";
+    statusText.innerText = "Uploading to Redis RAM and triggering DAG...";
+
+    const formData = new FormData(this);
+
+    try {
+        const res = await fetch("/eindkomst-file-processor/", {
+            method: "POST",
+            body: formData
+        });
+
+        if (!res.ok) {
+            throw new Error(`Upload failed (${res.status}): ${await res.text()}`);
+        }
+
+        const data = await res.json();
+        const runId = data.run_id;
+        statusText.innerText = `DAG running (Run ID: ${runId}). Waiting for completion...`;
+
+        const interval = setInterval(async () => {
+            const statusRes = await fetch(`/eindkomst-file-processor/status/${encodeURIComponent(runId)}`);
+            const statusData = await statusRes.json();
+
+            if (statusData.state === "success") {
+                clearInterval(interval);
+                statusBox.className = "alert alert-success";
+                statusText.innerText = "Complete! Downloading generated file...";
+                btn.disabled = false;
+                fileInput.value = "";
+
+                window.location.href = `/eindkomst-file-processor/download/${encodeURIComponent(runId)}`;
+            } else if (statusData.state === "failed") {
+                clearInterval(interval);
+                statusBox.className = "alert alert-danger";
+                statusText.innerText = "DAG failed. Check Airflow task logs.";
+                btn.disabled = false;
+            }
+        }, 2000);
+
+    } catch (err) {
+        statusBox.className = "alert alert-danger";
+        statusText.innerText = err.message;
+        btn.disabled = false;
+    }
+});
+</script>
+{% endblock %}
