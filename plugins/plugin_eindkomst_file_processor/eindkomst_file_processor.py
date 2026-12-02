@@ -36,7 +36,7 @@ def get_current_user_id():
 class FileProcessorView(BaseView):
 
     default_view = "index"
-    route_base = "/file-processor"
+    route_base = "/eindkomst-file-processor"
 
     @expose("/", methods=["GET", "POST"])
     @has_access([(permissions.ACTION_CAN_READ, permissions.RESOURCE_WEBSITE)])
