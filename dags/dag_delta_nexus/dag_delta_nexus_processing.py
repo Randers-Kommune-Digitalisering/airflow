@@ -16,13 +16,10 @@ from utils.config import DEFAULT_DAG_ARGS
 
 
 logger = logging.getLogger(__name__)
+DELTA_NEXUS_REPORT_EMAILS = Variable.get("DELTA_NEXUS_REPORT_EMAILS", default_var=[], deserialize_json=True)
+
 dag_args = {**DEFAULT_DAG_ARGS, "retries": 1, "retry_delay": timedelta(minutes=30)}
-dag_args["email"] = dag_args["email"].copy()
-dag_args["email"].extend([
-    "rune.aagaard.keena@randers.dk",
-    "Jane.Scharling.Andersen@randers.dk",
-    "Natashia.Maise.Nygaard@randers.dk",
-])
+dag_args["email"] = [*DEFAULT_DAG_ARGS["email"], *DELTA_NEXUS_REPORT_EMAILS]
 
 
 def failure_reason(error: Exception) -> str:
@@ -112,11 +109,10 @@ def fetch_user_details(**context) -> None:
     if failed_users:
         raise RuntimeError(f"Failed to update {len(failed_users)} Nexus professionals")
 
-    if report_items:
+    if report_items and DELTA_NEXUS_REPORT_EMAILS:
         sent_at = pendulum.now("Europe/Copenhagen").strftime("%H:%M %d-%m-%Y")
-        report_recipients = [email for email in dag_args["email"] if email not in DEFAULT_DAG_ARGS["email"]]
         send_email(
-            to=report_recipients,
+            to=DELTA_NEXUS_REPORT_EMAILS,
             subject=f"Delta Nexus - ændringsrapport - {sent_at}",
             html_content="<ul>" + "".join(report_items) + "</ul>",
         )
