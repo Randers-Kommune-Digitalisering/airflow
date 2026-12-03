@@ -1,0 +1,42 @@
+{% extends base_template %}
+
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('file_processor.report_asset', name='eindkomst_report.css') }}">
+<div id="eindkomstReport" class="container">
+    <h2>eIndkomst Report</h2>
+
+    <form id="uploadForm" method="post" enctype="multipart/form-data">
+        <input type="hidden" id="csrf_token" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="row">
+            <div class="col-xs-6 form-group">
+                <label for="startMonth">Start month</label>
+                <input type="month" id="startMonth" name="start_month" class="form-control" required>
+            </div>
+            <div class="col-xs-6 form-group">
+                <label for="endMonth">End month</label>
+                <input type="month" id="endMonth" name="end_month" class="form-control" required>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label for="fileInput">File</label>
+            <input type="file" id="fileInput" name="file" class="form-control" required>
+        </div>
+
+        <button type="submit" id="uploadBtn" class="btn btn-primary">
+            Upload &amp; Run
+        </button>
+    </form>
+
+    <div id="statusBox" class="alert alert-info">
+        <span id="statusText"></span>
+        <div id="downloadBox">
+            <a id="downloadLink" class="btn btn-success" href="#">Download Excel report</a>
+            <span id="expiryText"></span>
+        </div>
+    </div>
+</div>
+
+<script src="{{ url_for('file_processor.report_asset', name='eindkomst_report.js') }}"></script>
+{% endblock %}

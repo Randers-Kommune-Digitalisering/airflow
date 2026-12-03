@@ -16,10 +16,10 @@ class TempClientCert:
         public_pem = os.environ.get("CLIENT_CERT_PUBLIC_KEY")
         if not private_pem or not public_pem:
             raise ValueError("Both CLIENT_CERT_PRIVATE_KEY and CLIENT_CERT_PUBLIC_KEY environment variables must be set.")
-        
+
         if not private_pem.strip().startswith("-----BEGIN"):
             private_pem = base64.b64decode(private_pem).decode("utf-8")
-        
+
         if not public_pem.strip().startswith("-----BEGIN"):
             public_pem = base64.b64decode(public_pem).decode("utf-8")
 
