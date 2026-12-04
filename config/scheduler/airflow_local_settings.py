@@ -13,7 +13,7 @@ def dag_policy(dag: DAG):
     if dag.fileloc:
         dag_file = Path(dag.fileloc)
         names = [dag_file.stem, dag_file.stem.removeprefix("dag_")]
-        dirs = [dag_file.parent, dag_file.parent / "docs"]
+        dirs = [dag_file.parent, dag_file.parent.parent / "docs"]
 
         for doc_dir in dirs:
             for name in names:

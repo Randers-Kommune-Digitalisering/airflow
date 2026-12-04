@@ -63,6 +63,10 @@ services:
   airflow-scheduler:
     <<: *airflow-common
     command: scheduler
+    volumes:
+      - ./dags:/opt/airflow/dags/repo/dags
+      - ./plugins:/opt/airflow/plugins
+      - ./config/scheduler:/opt/airflow/config:ro
     depends_on:
       airflow-init:
         condition: service_completed_successfully
