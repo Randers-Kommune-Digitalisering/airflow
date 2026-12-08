@@ -1,4 +1,5 @@
 import logging
+import json
 import os
 import redis
 
@@ -13,6 +14,7 @@ from dag_eindkomst_income_report.eindkomst_data import (
 
 logger = logging.getLogger(__name__)
 REDIS_TTL_SECONDS = 180
+PROGRESS_TTL_SECONDS = 3600
 
 
 def process_eindkomst(
@@ -42,8 +44,8 @@ def process_eindkomst(
     r = redis.from_url(os.environ["AIRFLOW__CELERY__BROKER_URL"], db=1)
 
     pipe = r.pipeline()
-    pipe.getdel(f"input:{run_id}")
-    pipe.getdel(f"input_name:{run_id}")
+    pipe.getdel(f"eindkomst:input:{run_id}")
+    pipe.getdel(f"eindkomst:input_name:{run_id}")
     input_bytes, _ = pipe.execute()
 
     if not input_bytes:
@@ -70,22 +72,27 @@ def process_eindkomst(
         for cpr, se_number in cpr_se_pairs:
             se_numbers_by_cpr.setdefault(cpr, []).append(se_number)
 
+        total_cprs = len(se_numbers_by_cpr)
+        progress_key = f"eindkomst:progress:{run_id}"
+        r.setex(progress_key, PROGRESS_TTL_SECONDS, json.dumps({"completed": 0, "total": total_cprs}))
+
         # Look up eIndkomst information for each CPR and associated SE numbers
         for index, (cpr, se_numbers) in enumerate(se_numbers_by_cpr.items(), start=1):
-            logger.info(f"Processing eIndkomst CPR {index}/{len(se_numbers_by_cpr)}")
+            logger.info(f"Processing eIndkomst CPR {index}/{total_cprs}")
             if "" in se_numbers:
                 rows.append({"CPR": cpr})
-            if not any(se_numbers):
-                continue
-            # Fetch once per CPR, then filter for each requested SE number.
-            payload = client.indkomstoplysninger_laes(
-                person_civil_registration_identifier=cpr,
-                soege_aar_maaned_fra_kode=start_month,
-                soege_aar_maaned_til_kode=end_month,
-            )
-            for se_number in se_numbers:
-                if se_number:
-                    rows.extend(extract_eindkomst_rows(payload=payload, cpr=cpr, se_number=se_number, report_fields=fields))
+            if any(se_numbers):
+                # Fetch once per CPR, then filter for each requested SE number.
+                payload = client.indkomstoplysninger_laes(
+                    person_civil_registration_identifier=cpr,
+                    soege_aar_maaned_fra_kode=start_month,
+                    soege_aar_maaned_til_kode=end_month,
+                )
+                for se_number in se_numbers:
+                    if se_number:
+                        rows.extend(extract_eindkomst_rows(payload=payload, cpr=cpr, se_number=se_number, report_fields=fields))
+
+            r.setex(progress_key, PROGRESS_TTL_SECONDS, json.dumps({"completed": index, "total": total_cprs}))
 
     # Write the eIndkomst report to an Excel file in memory
     output_bytes = write_eindkomst_report_excel_bytes(rows=rows, columns=columns, column_descriptions=column_descriptions)
@@ -94,9 +101,9 @@ def process_eindkomst(
 
     # Store the output in Redis with a TTL for later retrieval
     out_pipe = r.pipeline()
-    out_pipe.setex(f"output:{run_id}", REDIS_TTL_SECONDS, output_bytes)
-    out_pipe.setex(f"output_name:{run_id}", REDIS_TTL_SECONDS, output_filename)
-    out_pipe.setex(f"output_mime:{run_id}", REDIS_TTL_SECONDS, output_mimetype)
+    out_pipe.setex(f"eindkomst:output:{run_id}", REDIS_TTL_SECONDS, output_bytes)
+    out_pipe.setex(f"eindkomst:output_name:{run_id}", REDIS_TTL_SECONDS, output_filename)
+    out_pipe.setex(f"eindkomst:output_mime:{run_id}", REDIS_TTL_SECONDS, output_mimetype)
     out_pipe.execute()
 
     logger.info("Finished eIndkomst processing")

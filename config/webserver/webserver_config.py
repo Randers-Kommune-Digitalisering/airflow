@@ -7,6 +7,7 @@ from flask import redirect, session
 from flask_appbuilder import expose
 from flask_appbuilder.security.manager import AUTH_OAUTH
 from flask_appbuilder.security.views import AuthOAuthView
+from flask_login import current_user
 
 from airflow.providers.fab.auth_manager.security_manager.override import FabAirflowSecurityManagerOverride
 
@@ -89,6 +90,13 @@ class CustomOAuthView(AuthOAuthView):
 
 class CustomSecurityManager(FabAirflowSecurityManagerOverride):
     authoauthview = CustomOAuthView
+
+    def has_access(self, permission_name, view_name):
+        if permission_name == "menu_access" and view_name in ("Self-Service", "eIndkomst Report"):
+            return current_user.is_authenticated and any(
+                role.name in ("Eindkomst", "Admin") for role in current_user.roles
+            )
+        return super().has_access(permission_name, view_name)
 
     def get_oauth_user_info(self, provider, response):
         if provider == "keycloak":

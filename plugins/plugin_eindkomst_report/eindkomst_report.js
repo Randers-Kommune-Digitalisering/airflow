@@ -2,11 +2,14 @@ let countdownInterval;
 const downloadBox = document.getElementById("downloadBox");
 const downloadLink = document.getElementById("downloadLink");
 const expiryText = document.getElementById("expiryText");
+const progressBox = document.getElementById("progressBox");
+const progressBar = document.getElementById("progressBar");
 
 downloadLink.addEventListener("click", function () {
     clearInterval(countdownInterval);
     downloadBox.style.display = "none";
-    document.getElementById("statusText").innerText = "Download started. The report is available only once.";
+    progressBox.style.display = "none";
+    document.getElementById("statusText").innerText = "Download startet på din pc. Rapporten er kun tilgængelig én gang.";
 });
 
 document.getElementById("uploadForm").addEventListener("submit", async function (e) {
@@ -24,24 +27,19 @@ document.getElementById("uploadForm").addEventListener("submit", async function 
     btn.disabled = true;
     statusBox.className = "alert alert-info";
     statusBox.style.display = "block";
-    statusText.innerText = "Uploading to Redis RAM and triggering DAG...";
+    statusText.innerText = "Uploader input-filen og starter jobbet...";
 
     const formData = new FormData(this);
     const baseUrl = new URL(this.action).pathname.replace(/\/$/, "");
 
     try {
-        const res = await fetch(this.action, {
-            method: "POST",
-            body: formData
-        });
-
+        const res = await fetch(this.action, { method: "POST", body: formData });
         if (!res.ok) {
             throw new Error(`Upload failed (${res.status}): ${await res.text()}`);
         }
 
-        const data = await res.json();
-        const runId = data.run_id;
-        statusText.innerText = `DAG running (Run ID: ${runId}). Waiting for completion...`;
+        const { run_id: runId } = await res.json();
+        statusText.innerText = "Venter på jobbet starter...";
 
         const interval = setInterval(async () => {
             try {
@@ -53,6 +51,7 @@ document.getElementById("uploadForm").addEventListener("submit", async function 
 
                 if (statusData.state === "success") {
                     clearInterval(interval);
+                    progressBox.style.display = "none";
                     btn.disabled = false;
                     fileInput.value = "";
                     if (!Number.isInteger(statusData.expires_in) || statusData.expires_in < 0) {
@@ -60,12 +59,12 @@ document.getElementById("uploadForm").addEventListener("submit", async function 
                     }
                     if (statusData.expires_in === 0) {
                         statusBox.className = "alert alert-warning";
-                        statusText.innerText = "Report expired or is no longer available.";
+                        statusText.innerText = "Rapport udløbet eller ikke længere tilgængelig.";
                         return;
                     }
 
                     statusBox.className = "alert alert-success";
-                    statusText.innerText = "Report ready for download.";
+                    statusText.innerText = "Rapport klar til download.";
                     downloadLink.href = `${baseUrl}/download/${encodeURIComponent(runId)}`;
                     downloadBox.style.display = "block";
                     const expiresAt = Date.now() + statusData.expires_in * 1000;
@@ -75,28 +74,50 @@ document.getElementById("uploadForm").addEventListener("submit", async function 
                             clearInterval(countdownInterval);
                             downloadBox.style.display = "none";
                             statusBox.className = "alert alert-warning";
-                            statusText.innerText = "Report expired or is no longer available.";
+                            statusText.innerText = "Rapport udløbet eller ikke længere tilgængelig.";
                             return;
                         }
-                        expiryText.innerText = `Expires in ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, "0")}`;
+                        expiryText.innerText = `Udløber om ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, "0")}`;
                     };
                     updateCountdown();
                     countdownInterval = setInterval(updateCountdown, 1000);
                 } else if (statusData.state === "failed") {
                     clearInterval(interval);
+                    progressBox.style.display = "none";
                     statusBox.className = "alert alert-danger";
-                    statusText.innerText = "DAG failed. Check Airflow task logs.";
+                    const contactLink = document.createElement("a");
+                    contactLink.href = "mailto:udvikling@randers.dk";
+                    contactLink.textContent = "udvikling@randers.dk";
+                    statusText.replaceChildren(
+                        document.createTextNode("Job fejlet. Kontakt: "),
+                        contactLink,
+                        document.createTextNode(".")
+                    );
                     btn.disabled = false;
+                } else if (statusData.state === "running" && statusData.progress) {
+                    const { completed, total } = statusData.progress;
+                    if (!Number.isInteger(completed) || !Number.isInteger(total) || total < 1 ||
+                        completed < 0 || completed > total) {
+                        throw new Error("Invalid processing progress.");
+                    }
+                    const percent = Math.floor(completed / total * 100);
+                    progressBox.style.display = "block";
+                    progressBox.setAttribute("aria-valuenow", percent);
+                    progressBar.style.width = `${percent}%`;
+                    statusText.innerText = `Processed CPR ${completed}/${total} (${percent}%).`;
+                } else if (statusData.state === "running" || statusData.state === "queued") {
+                    statusText.innerText = "Venter på behandling...";
                 }
             } catch (err) {
                 clearInterval(interval);
+                progressBox.style.display = "none";
                 statusBox.className = "alert alert-danger";
                 statusText.innerText = err.message;
                 btn.disabled = false;
             }
         }, 2000);
-
     } catch (err) {
+        progressBox.style.display = "none";
         statusBox.className = "alert alert-danger";
         statusText.innerText = err.message;
         btn.disabled = false;
