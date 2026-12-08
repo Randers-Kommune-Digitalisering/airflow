@@ -5,6 +5,7 @@ import re
 import redis
 from flask import Blueprint, abort, jsonify, request, send_file, send_from_directory
 from flask_appbuilder import BaseView, expose
+from flask_appbuilder.security.decorators import has_access as fab_has_access
 from flask_login import current_user
 
 from airflow.api.common.trigger_dag import trigger_dag
@@ -43,23 +44,21 @@ def get_current_user_id():
     return str(current_user.id)
 
 
-def require_eindkomst_access():
-    if not current_user.is_authenticated:
-        abort(403, description="The Eindkomst or Admin role is required.")
-
-    if not any(role.name in ("Eindkomst", "Admin") for role in current_user.roles):
-        abort(403, description="The Eindkomst or Admin role is required.")
-
-
 class EindkomstReportView(BaseView):
 
     default_view = "index"
     route_base = "/eindkomst_report"
+    class_permission_name = "eIndkomst Report"
+    method_permission_name = {
+        "index": "read",
+        "status": "read",
+        "download": "read",
+    }
 
     @expose("/", methods=["GET", "POST"])
     @has_access([(permissions.ACTION_CAN_READ, permissions.RESOURCE_WEBSITE)])
+    @fab_has_access
     def index(self):
-        require_eindkomst_access()
         if request.method == "POST":
             if "file" not in request.files or not request.files["file"].filename:
                 abort(400, description="No file selected.")
@@ -101,9 +100,9 @@ class EindkomstReportView(BaseView):
 
     @expose("/status/<run_id>", methods=["GET"])
     @has_access([(permissions.ACTION_CAN_READ, permissions.RESOURCE_WEBSITE)])
+    @fab_has_access
     @provide_session
     def status(self, run_id, session=None):
-        require_eindkomst_access()
         dag_run = (
             session.query(DagRun)
             .filter(DagRun.dag_id == DAG_ID, DagRun.run_id == run_id)
@@ -132,9 +131,9 @@ class EindkomstReportView(BaseView):
 
     @expose("/download/<run_id>", methods=["GET"])
     @has_access([(permissions.ACTION_CAN_READ, permissions.RESOURCE_WEBSITE)])
+    @fab_has_access
     @provide_session
     def download(self, run_id, session=None):
-        require_eindkomst_access()
         dag_run = (
             session.query(DagRun)
             .filter(DagRun.dag_id == DAG_ID, DagRun.run_id == run_id)
