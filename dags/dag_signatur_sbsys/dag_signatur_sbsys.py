@@ -23,8 +23,7 @@ def run_signatur_sbsys() -> None:
 with DAG(
     dag_id="signatur_sbsys",
     start_date=pendulum.datetime(2026, 12, 7, tz="Europe/Copenhagen"),
-    # schedule="0 18 * * *",  # Disabled for now - add back later (fail-safe if manuel triggers did not catch one)
-    schedule=None,
+    schedule="0 18 * * *",
     catchup=False,
     max_active_runs=1,
     is_paused_upon_creation=True,

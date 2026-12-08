@@ -38,7 +38,7 @@ def reflect_signatur_fileupload(engine: Engine) -> type:
     Map the externally maintained upload table without creating its schema.
 
     :param engine: Database engine used to reflect the table.
-    
+
     :return: ORM class with ``status`` mapped to :class:`StatusCode`.
     """
     table = Table("signatur_fileupload", MetaData(), autoload_with=engine)

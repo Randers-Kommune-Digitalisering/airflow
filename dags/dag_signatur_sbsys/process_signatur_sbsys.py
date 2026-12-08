@@ -1,4 +1,5 @@
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 
 from airflow.providers.postgres.hooks.postgres import PostgresHook
@@ -70,7 +71,7 @@ def _match_case(sd_client: SDClient, cases: list[dict], department_code: str,
     :param department_code: Employment department code.
     :param department: Employment department details.
     :param institution_id: Institution identifier.
-    :param mapping: Level-three codes mapped to descendant codes; empty for direct matching only.
+    :param mapping: Level-three codes mapped to eligible descendant codes.
 
     :return: The matching case, or ``None`` if none matches.
     """
@@ -93,13 +94,43 @@ def _match_case(sd_client: SDClient, cases: list[dict], department_code: str,
     return None
 
 
+def _find_sbsys_case(sd_client: SDClient, sbsys_client: SbsysClient, cpr: str,
+                     department_code: str, department: dict,
+                     institution_id: str, mapping: dict[str, set[str]]) -> tuple[dict | None, str | None]:
+    """
+    Match active SBSYS cases against the SD department and its level-three group.
+
+    :param sd_client: Client used to look up sibling departments.
+    :param sbsys_client: Client used to fetch active SBSYS cases.
+    :param cpr: CPR number of the person.
+    :param department_code: Employment department code.
+    :param department: Employment department details.
+    :param institution_id: Institution identifier.
+    :param mapping: Level-three codes mapped to eligible descendant codes.
+
+    :return: The matched case and no error, or no case and an error message.
+    """
+    cases = sbsys_client.get_active_signatur_cases(cpr=cpr)
+    if not cases:
+        return None, "No active personnel cases found in SBSYS after SD check"
+
+    matched = _match_case(
+        sd_client=sd_client, cases=cases, department_code=department_code,
+        department=department, institution_id=institution_id, mapping=mapping,
+    )
+    if matched:
+        return matched, None
+    return None, f"{len(cases)} active personnel cases found in SBSYS, but none matched the SD employment department"
+
+
 def _fetch_personalesag(sd_client: SDClient, sbsys_client: SbsysClient, cpr: str,
                         employment_id: str, institution_id: str) -> tuple[dict | None, str | None]:
     """
     Fetch the active personnel case for a given SD employment.
 
-    Try the employment department first, check Personaleweb and replace the
-    SBSYS case list with one fresh lookup if needed, then try the level-three group.
+    Fetch the SD department and organization once, then match SBSYS cases.
+    If Personaleweb finds a case, wait 5 seconds and check SBSYS again.
+    If still unmatched, wait another 30 seconds for one final check.
 
     :param sd_client: SD client instance.
     :param sbsys_client: SBSYS client instance.
@@ -118,32 +149,34 @@ def _fetch_personalesag(sd_client: SDClient, sbsys_client: SbsysClient, cpr: str
     department = sd_client.department(institution=institution_id, code=code)
     if not department:
         return None, "SD department lookup returned no department"
-
-    cases = sbsys_client.get_active_signatur_cases(cpr=cpr)
-    if cases:
-        matched = _match_case(
-            sd_client=sd_client, cases=cases, department_code=code,
-            department=department, institution_id=institution_id, mapping={},
-        )
-        if matched:
-            return matched, None
-
-    if check_personnel_case(
-        cpr=cpr, employment_id=employment_id,
-        username=sd_client.robot_username, password=sd_client.robot_password,
-    ):
-        cases = sbsys_client.get_active_signatur_cases(cpr=cpr)
-
-    if not cases:
-        return None, "No active personnel cases found in SBSYS after SD check"
     mapping = _department_mapping(sd_client=sd_client, institution_id=institution_id)
-    matched = _match_case(
-        sd_client=sd_client, cases=cases, department_code=code,
-        department=department, institution_id=institution_id, mapping=mapping,
+
+    matched, error = _find_sbsys_case(
+        sd_client=sd_client, sbsys_client=sbsys_client, cpr=cpr,
+        department_code=code, department=department, institution_id=institution_id,
+        mapping=mapping,
     )
     if matched:
         return matched, None
-    return None, f"{len(cases)} active personnel cases found in SBSYS, but none matched the SD employment department"
+    if not check_personnel_case(
+        cpr=cpr, employment_id=employment_id,
+        username=sd_client.robot_username, password=sd_client.robot_password,
+    ):
+        return None, error
+    time.sleep(5)
+    matched, error = _find_sbsys_case(
+        sd_client=sd_client, sbsys_client=sbsys_client, cpr=cpr,
+        department_code=code, department=department, institution_id=institution_id,
+        mapping=mapping,
+    )
+    if matched:
+        return matched, None
+    time.sleep(30)
+    return _find_sbsys_case(
+        sd_client=sd_client, sbsys_client=sbsys_client, cpr=cpr,
+        department_code=code, department=department, institution_id=institution_id,
+        mapping=mapping,
+    )
 
 
 def _process_upload(sd_client: SDClient, sbsys_client: SbsysClient, upload_record: SignaturUpload) -> tuple[StatusCode, str]:

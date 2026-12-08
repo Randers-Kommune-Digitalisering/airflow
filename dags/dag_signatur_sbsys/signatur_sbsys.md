@@ -10,18 +10,20 @@ journaliserer dem på den tilhørende personalesag i SBSYS.
 
 - Henter uploads med status `RECEIVED` fra `signatur_fileupload` i
   `sbsys_ekstern`-databasen og behandler dem, indtil køen er tom.
-- Slår ansættelsen og dens afdeling op i SD. Ved behov bruges Personaleweb til
-  at finde eller oprette personalesagen. Afdelinger hentes enkeltvis ud fra
-  identifikator; niveau 3-opslag henter organisationen for den relevante
-  institution og derefter relevante afdelinger.
+- Slår ansættelsen, dens afdeling og organisation op i SD og matcher hver
+  SBSYS-sag én gang mod afdelingen og niveau 3-gruppen. Kun hvis ingen sag matcher, bruges
+  Personaleweb til at finde eller oprette personalesagen. Ved fund kontrolleres
+  SBSYS efter 5 sekunder og, hvis ingen sag matcher, én sidste gang efter
+  yderligere 30 sekunder. De samme organisationsoplysninger genbruges.
 - Journaliserer PDF'en i SBSYS og gemmer resultatstatus i uploadens databasepost.
 - Behandler resten af køen efter en uventet fejl på et upload, gemmer uploadet
-  som `FAILED_TRY_AGAIN` og fejler DAG-kørslen, når køen er tom, hvis mindst
-  ét upload gav en exception. Almindelige fejlstatusser fejler ikke DAG-kørslen.
+  som `FAILED` og fejler DAG-kørslen, når køen er tom, hvis mindst ét upload
+  gav en exception. `FAILED_TRY_AGAIN` bliver ikke automatisk behandlet igen
+  af denne DAG.
 - Sætter uploads, der har været `PROCESSING` i over 30 minutter, tilbage til
-  `RECEIVED`, så de kan behandles igen efter et afbrudt forsøg. Hvis en aktiv
-  behandling varer over 30 minutter, kan en anden kørsel behandle samme upload
-  igen; journalisering skal derfor kontrolleres ved genforsøg.
+  `RECEIVED`, så de kan behandles igen efter et afbrudt forsøg. Hvis
+  journalisering lykkes, men status ikke gemmes før et afbrud, kan et senere
+  genforsøg journalisere samme dokument igen.
 
 **Dataflow:** Signatur sender CPR, ansættelse, institutionskode og PDF til
 `sbsys-ekstern` API, som opretter upload-posten i Signaturs database
@@ -76,6 +78,6 @@ Bruges til opslag i SD API og login i Personaleweb-robotten.
 - **Ved oprettelse:** DAG'en starter som paused og skal aktiveres efter
   overdragelsen.
 
-DAG'en kan også trigges via Airflows DAG trigger API, når Signaturs API har
-gemt et upload. Der er endnu ikke automatisk trigger i Signaturs endpoint;
-dagens kørsel kl. 18:00 behandler uploads, som ikke er blevet trigget tidligere.
+DAG'en kan også trigges manuelt eller via Airflows DAG trigger API, når Signaturs
+API har gemt et upload. Den daglige kørsel behandler resterende uploads med
+status `RECEIVED`.
