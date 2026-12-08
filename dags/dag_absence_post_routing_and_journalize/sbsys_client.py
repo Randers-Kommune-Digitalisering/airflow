@@ -166,3 +166,36 @@ class SbsysClient:
             path = f"{path}/{delforloeb_id}"
 
         return self._request("POST", path, files=multipart)
+
+    def get_active_signatur_cases(self, cpr: str) -> list[dict]:
+        if "-" not in cpr:
+            cpr = f"{cpr[:6]}-{cpr[6:]}"
+        cases = self._request(
+            "POST", "api/sag/search", json={"PrimaerPerson": {"CprNummer": cpr}}
+        )["Results"]
+        return [
+            case for case in cases
+            if case.get("SagsStatus", {}).get("Navn") == "Aktiv"
+            and case.get("Nummer", "").startswith("81.03.00-G01")
+        ]
+
+    def get_signatur_subcases(self, sag_id: int) -> list[dict]:
+        return self._request("GET", f"api/sag/{sag_id}/delforloeb")
+
+    def journalize_signatur(
+        self, file: bytes, filename: str, mimetype: str, sag_id: int, delforloeb_id: int
+    ) -> dict:
+        metadata = {
+            "SagID": sag_id,
+            "OmfattetAfAktindsigt": True,
+            "DokumentNavn": "E-rekruttering - Ansættelsesdata",
+            "DokumentArt": {"Id": 1},
+        }
+        return self._request(
+            "POST",
+            f"api/dokument/journaliser/{delforloeb_id}",
+            files={
+                "file": (filename, file, mimetype),
+                "json": (None, json.dumps(metadata, ensure_ascii=False), "application/json"),
+            },
+        )
