@@ -7,6 +7,7 @@ from playwright.sync_api import (
     Error as PlaywrightError,
     Page,
     TimeoutError as PlaywrightTimeoutError,
+    expect,
     sync_playwright,
 )
 
@@ -75,11 +76,7 @@ def _close_open_multiselect_dropdowns(page: Page, timeout_ms: int = 10_000) -> N
 
         page.keyboard.press("Escape")
         page.evaluate("document.body.click();")
-        page.wait_for_function(
-            "selector => document.querySelectorAll(selector).length === 0",
-            arg="div.btn-group.open",
-            timeout=timeout_ms,
-        )
+        page.locator("div.btn-group.open").wait_for(state="hidden", timeout=timeout_ms)
     except (PlaywrightTimeoutError, PlaywrightError):
         logger.debug("Could not confirm that multiselect dropdowns were closed")
 
@@ -129,27 +126,16 @@ def _click_noegletal_and_wait_refresh(page: Page) -> None:
 
     try:
         if before_html:
-            page.wait_for_function(
-                """([selector, previousHtml]) => {
-                    const table = document.querySelector(selector);
-                    if (!table) {
-                        return false;
-                    }
-                    return table.innerHTML.length > 0 && table.innerHTML !== previousHtml;
-                }""",
-                arg=["#servicemaal-noegletal-table", before_html],
-                timeout=30000,
-            )
-        else:
-            page.locator("#servicemaal-noegletal-table tbody tr").first.wait_for(
-                state="attached",
-                timeout=30000,
+            expect(page.locator("#servicemaal-noegletal-table")).not_to_have_js_property(
+                "innerHTML", before_html, timeout=30000
             )
     except PlaywrightTimeoutError:
-        page.locator("#servicemaal-noegletal-table tbody tr").first.wait_for(
-            state="attached",
-            timeout=30000,
-        )
+        pass
+
+    page.locator("#servicemaal-noegletal-table tbody tr").first.wait_for(
+        state="attached",
+        timeout=30000,
+    )
 
 
 def _extract_noegletal_payload(page: Page, max_rows: int = 6) -> NoegletalPayload:
@@ -221,11 +207,7 @@ def login_to_bom(page: Page, bom_url: str, username: str, password: str) -> bool
         logger.info("Clicking Fortsæt...")
         fortsaet_button = page.locator("#btnNext")
         fortsaet_button.wait_for(state="visible", timeout=30000)
-        page.wait_for_function(
-            "selector => document.querySelector(selector)?.disabled === false",
-            arg="#btnNext",
-            timeout=30000,
-        )
+        expect(fortsaet_button).to_be_enabled(timeout=30000)
         logger.info("Fortsæt button is enabled")
         fortsaet_button.click(timeout=30000)
         logger.info("Clicked Fortsæt on KOMBIT Byg og Miljø landing page")

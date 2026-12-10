@@ -84,7 +84,7 @@ def extract_transform() -> dict[str, str]:
         if pd.isna(from_date):
             return False
         if row["Handling"] == "Nyansat":
-            return from_date <= today + timedelta(days=14)
+            return from_date <= today + timedelta(days=30)
         return from_date <= today
 
     filtered_df = signflow_df[signflow_df.apply(include_row, axis=1)].copy()

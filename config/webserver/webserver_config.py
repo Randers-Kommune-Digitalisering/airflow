@@ -34,6 +34,7 @@ AUTH_ROLES_MAPPING = {
     "Fleksjobrefusion": ["Fleksjobrefusion"],
     "Jobindsats": ["Jobindsats"],
     "Absence": ["Absence"],
+    "Eindkomst": ["Eindkomst"]
 }
 
 PROVIDER_NAME = "keycloak"
@@ -100,7 +101,7 @@ class CustomSecurityManager(FabAirflowSecurityManagerOverride):
                     log.error(f"No matching JWKS key found for kid: {kid}")
                     return {}
 
-                me = jwt.decode(token, public_key, algorithms=["RS256", "HS256"], options={"verify_aud": False})
+                me = jwt.decode(token, public_key, algorithms=["RS256"], options={"verify_aud": False})
             except Exception as e:
                 log.error(f"JWT decode error: {e}")
                 return {}

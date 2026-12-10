@@ -9,6 +9,7 @@ on:
       - Dockerfile
       - requirements.txt
       - config/**
+      - plugins/**
   workflow_dispatch:
 
 jobs:
