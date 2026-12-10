@@ -7,7 +7,7 @@ Formålet med jobbet er at sende en Excelrapport over relevante autorisationer f
 
 ## Beskrivelse
 
-Signflow leverer sagsnummer, navn, CPR, LOS, fra-dato, handling og ledermail. Autorisationer med handlingen `Nyansat` medtages op til 14 dage før fra-datoen; andre handlinger medtages fra og med fra-datoen. Rapporten sorteres efter fra-dato.
+Signflow leverer sagsnummer, navn, CPR, LOS, fra-dato, handling og ledermail. Autorisationer med handlingen `Nyansat` medtages op til 30 dage før fra-datoen; andre handlinger medtages fra og med fra-datoen. Rapporten sorteres efter fra-dato.
 
 Delta slås op på CPR, LOS og fra-dato for aktive ansættelser. Rapporten indeholder kolonnerne `Sagsnummer`, `Navn`, `CPR`, `LOS`, `Loginnavn(e)`, `Fra dato`, `Handling`, `Lederemail`, `Findes ikke i Delta` og `Kommentar`. Manglende match markeres med `x`. Kommentaren angiver, om der er en aktiv ansættelse under et andet LOS, en ansættelse der ikke er aktiv på fra-datoen, eller ingen ansættelse fundet for CPR på fra-datoen. Den viser ikke CPR-værdien.
 

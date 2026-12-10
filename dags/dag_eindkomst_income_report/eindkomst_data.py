@@ -2,32 +2,19 @@ import csv
 import io
 import logging
 import re
+import pandas as pd
+
 from decimal import Decimal
 from typing import Any, Iterator
-
-import pandas as pd
 from airflow.exceptions import AirflowFailException
-from airflow.models import Variable
 from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
 
 logger = logging.getLogger(__name__)
 
-
-def get_eindkomst_report_config() -> tuple[list[str], dict[str, str], dict[str, str]]:
-    """
-    Load eIndkomst report columns and field mappings from Airflow Variables.
-
-    :return: Ordered columns, column-to-SKAT-field identifiers, and column-to-field names.
-    """
-    config = Variable.get("eindkomst_report_config", deserialize_json=True)
-    if not isinstance(config, dict):
-        raise AirflowFailException("eIndkomst report configuration must be a JSON object.")
-    fields = config.get("report_field_to_blanket_field_id")
-    columns = config.get("report_columns")
-    column_fields = config.get("report_column_to_field_name")
-
-    return columns, {column: fields[name] for column, name in column_fields.items()}, column_fields
+_AMOUNT_PATTERN = re.compile(
+    r"[+-]?(?:\d+(?:[.,]\d+)?|\d{1,3}(?:\.\d{3})+,\d+|\d{1,3}(?:,\d{3})+\.\d+)"
+)
 
 
 def extract_cpr_se_pairs_from_txt(content: bytes) -> list[tuple[str, str]]:
@@ -212,11 +199,6 @@ def extract_eindkomst_rows(
                         })
 
     return rows
-
-
-_AMOUNT_PATTERN = re.compile(
-    r"[+-]?(?:\d+(?:[.,]\d+)?|\d{1,3}(?:\.\d{3})+,\d+|\d{1,3}(?:,\d{3})+\.\d+)"
-)
 
 
 def _numeric_amount(value: str) -> float | None:
