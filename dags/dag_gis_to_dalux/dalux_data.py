@@ -237,7 +237,7 @@ def dalux_create_building(
         if not new_id:
             logger.error(f"Dalux create succeeded but no id in response: {js}")
             return None
-        
+
         logger.info(f"Created new Dalux building with building_id {new_id} for estate_id={estate_id}, bbr_number={bbr_number}")
 
         return int(new_id)
@@ -245,7 +245,6 @@ def dalux_create_building(
     except Exception as e:
         logger.error(f"Error creating building in Dalux: {e}")
         return None
-
 
 
 def dalux_list_buildings(http_hook: HttpHook, limit: int = 100) -> list[dict[str, Any]]:

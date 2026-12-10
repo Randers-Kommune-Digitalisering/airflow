@@ -19,8 +19,8 @@ def process_gis_to_dalux() -> None:
     dalux_hook = HttpHook(http_conn_id="dalux_api")
 
     sql = """
-        SELECT dalux_id, sbsys, kaldenavn, institutionsnavn, servicedistrikt,
-               kl_anvendelsesomraade, kl_ejerskab, bbr_bygningsnummer,
+        SELECT dalux_id, estate_id, sbsys, kaldenavn, institutionsnavn, servicedistrikt,
+               kl_anvendelsesomraade, kl_ejerskab, kl_bda_areal, bbr_bygningsnummer, ejendom_adresse,
                ST_AsText(wkb_geometry) AS wkt
         FROM s03_ejendomsservice.v_kommunale_bygninger_rk_dalux
     """
@@ -107,12 +107,12 @@ def process_gis_to_dalux() -> None:
             data_fields={"alternativeName": alt_name, "name": bbr_number}, # Name in Dalux FM is BBR number
             # Needs to match Userdefined fields in Dalux FM for Buildings:
             user_fields={
-                "Ny SBSYS": sbsys,
-                "Ny Institutionsnavn": inst_name,
-                "Ny Servicedistrikt": cleaned_service_district,
-                "Ny KL Anvendelsesområde": usage_area,
-                "Ny KL Ejerskab": ownership,
-                "Ny KL BDA areal": kl_bda_areal_int,
+                "SBSYS": sbsys,
+                "Institutionsnavn": inst_name,
+                "Servicedistrikt": cleaned_service_district,
+                "KL Anvendelsesområde": usage_area,
+                "KL Ejerskab": ownership,
+                "KL BDA areal": kl_bda_areal_int,
             },
         )
 
