@@ -4,66 +4,11 @@ import pandas as pd
 from typing import Any, Iterator
 from openpyxl.utils import get_column_letter
 from openpyxl.styles import Font
-from airflow.models import Variable
 
 logger = logging.getLogger(__name__)
 
 
-def _get_arbejdsfortjeneste_report_config() -> dict[str, Any]:
-    """
-    Load Arbejdsfortjeneste report configuration from Airflow Variables.
-
-    :return: Parsed JSON configuration used for extraction and change reporting.
-    """
-    return Variable.get("arbejdsfortjeneste_report_config", deserialize_json=True)
-
-
-def _get_change_report_numeric_fields() -> list[str]:
-    """
-    Get numeric fields used for month-to-month change calculations.
-
-    :return: List of numeric field names for change aggregation.
-    """
-    return _get_arbejdsfortjeneste_report_config().get("change_report_numeric_fields", [])
-
-
-def _get_required_fields_from_blanket_16001() -> list[str]:
-    """
-    Get required fields from blanket 16001 used to validate extracted rows.
-
-    :return: List of required field names from blanket 16001.
-    """
-    return _get_arbejdsfortjeneste_report_config().get("required_fields_from_blanket_16001", [])
-
-
-def get_report_field_to_blanket_field_id() -> dict[str, str]:
-    """
-    Get mapping from report field names to blanket field identifiers.
-
-    :return: Dictionary mapping report column name to blanket field id.
-    """
-    return _get_arbejdsfortjeneste_report_config().get("report_field_to_blanket_field_id", {})
-
-
-def _get_income_type_code_to_label() -> dict[str, str]:
-    """
-    Get mapping from income type code to readable label.
-
-    :return: Dictionary mapping income type code to label.
-    """
-    return _get_arbejdsfortjeneste_report_config().get("income_type_code_to_label", {})
-
-
-def get_change_report_key_columns() -> list[str]:
-    """
-    Get key columns used to group and compare monthly aggregates.
-
-    :return: List of key columns. Defaults to ["cpr"] if not configured.
-    """
-    return _get_arbejdsfortjeneste_report_config().get("change_report_key_columns", ["cpr"])
-
-
-def map_indkomsttype(value: str | int | None) -> str | None:
+def map_indkomsttype(value: str | int | None, income_type_code_to_label: dict[str, str]) -> str | None:
     """
     Map an IndkomstType code to a configured label.
 
@@ -73,7 +18,7 @@ def map_indkomsttype(value: str | int | None) -> str | None:
     if value is None:
         return None
     key = str(value).strip()
-    return _get_income_type_code_to_label().get(key, value)
+    return income_type_code_to_label.get(key, value)
 
 
 def _normalize_cpr(value: object) -> str | None:
@@ -164,7 +109,12 @@ def _extract_felt_values_by_id(blanket: dict[str, Any]) -> dict[str, Any]:
     return values_by_id
 
 
-def _extract_rows(response: dict[str, Any]) -> list[dict[str, Any]]:
+def _extract_rows(
+    response: dict[str, Any],
+    report_fields: dict[str, str],
+    required_fields: list[str],
+    income_type_code_to_label: dict[str, str],
+) -> list[dict[str, Any]]:
     """
     Extract rows from SKAT Serviceplatform payload.
 
@@ -260,14 +210,17 @@ def _extract_rows(response: dict[str, Any]) -> list[dict[str, Any]]:
                             "AngivelsePeriode": angivelse_periode,
                         }
 
-                        for col_name, felt_id in get_report_field_to_blanket_field_id().items():
+                        for col_name, felt_id in report_fields.items():
                             row[col_name] = values_by_id.get(felt_id)
 
-                        row["IndkomstType"] = map_indkomsttype(value=row.get("IndkomstType"))
+                        row["IndkomstType"] = map_indkomsttype(
+                            value=row.get("IndkomstType"),
+                            income_type_code_to_label=income_type_code_to_label,
+                        )
 
                         has_16001_values = any(
                             row.get(col) not in (None, "")
-                            for col in _get_required_fields_from_blanket_16001()
+                            for col in required_fields
                         )
                         has_16202_values = any(
                             row.get(col) not in (None, "")
@@ -288,6 +241,9 @@ def _extract_rows(response: dict[str, Any]) -> list[dict[str, Any]]:
 
 def extract_rows_from_serviceplatform_response(
     payload: dict[str, Any],
+    report_fields: dict[str, str],
+    required_fields: list[str],
+    income_type_code_to_label: dict[str, str],
 ) -> tuple[list[dict[str, Any]], bool]:
     """
     Extract rows from payload and indicate whether any rows were found.
@@ -300,7 +256,12 @@ def extract_rows_from_serviceplatform_response(
     if not isinstance(payload, dict):
         return rows, False
 
-    rows = _extract_rows(response=payload)
+    rows = _extract_rows(
+        response=payload,
+        report_fields=report_fields,
+        required_fields=required_fields,
+        income_type_code_to_label=income_type_code_to_label,
+    )
     return rows, bool(rows)
 
 
@@ -345,7 +306,14 @@ def _build_month_aggregate(df: pd.DataFrame, key_cols: list[str], value_cols: li
     )
 
 
-def build_diff_table(df_prev: pd.DataFrame, df_curr: pd.DataFrame, prev_month: str, curr_month: str) -> pd.DataFrame:
+def build_diff_table(
+    df_prev: pd.DataFrame,
+    df_curr: pd.DataFrame,
+    prev_month: str,
+    curr_month: str,
+    key_columns: list[str],
+    numeric_fields: list[str],
+) -> pd.DataFrame:
     """
     Build month-to-month diff table for configured numeric fields.
 
@@ -368,25 +336,25 @@ def build_diff_table(df_prev: pd.DataFrame, df_curr: pd.DataFrame, prev_month: s
             return "▼"
         return "-"
 
-    prev_agg = _build_month_aggregate(df=df_prev, key_cols=get_change_report_key_columns(), value_cols=_get_change_report_numeric_fields())
-    curr_agg = _build_month_aggregate(df=df_curr, key_cols=get_change_report_key_columns(), value_cols=_get_change_report_numeric_fields())
+    prev_agg = _build_month_aggregate(df=df_prev, key_cols=key_columns, value_cols=numeric_fields)
+    curr_agg = _build_month_aggregate(df=df_curr, key_cols=key_columns, value_cols=numeric_fields)
 
     total_name = "Indkomstoplysning Samlet"
 
-    prev_total = prev_agg[get_change_report_key_columns()].copy()
-    prev_total[total_name] = prev_agg[_get_change_report_numeric_fields()].sum(axis=1, min_count=1)
+    prev_total = prev_agg[key_columns].copy()
+    prev_total[total_name] = prev_agg[numeric_fields].sum(axis=1, min_count=1)
 
-    curr_total = curr_agg[get_change_report_key_columns()].copy()
-    curr_total[total_name] = curr_agg[_get_change_report_numeric_fields()].sum(axis=1, min_count=1)
+    curr_total = curr_agg[key_columns].copy()
+    curr_total[total_name] = curr_agg[numeric_fields].sum(axis=1, min_count=1)
 
     merged = prev_total.merge(
         curr_total,
-        on=get_change_report_key_columns(),
+        on=key_columns,
         how="outer",
         suffixes=(" (sidste)", " (denne)"),
     )
 
-    diff = merged[get_change_report_key_columns()].copy()
+    diff = merged[key_columns].copy()
     diff["FraMåned"] = prev_month
     diff["TilMåned"] = curr_month
     diff["Felt"] = total_name
@@ -400,7 +368,7 @@ def build_diff_table(df_prev: pd.DataFrame, df_curr: pd.DataFrame, prev_month: s
             [
                 "FraMåned",
                 "TilMåned",
-                *get_change_report_key_columns(),
+                *key_columns,
                 "Felt",
                 "Sidste måned",
                 "Denne måned",
@@ -408,7 +376,7 @@ def build_diff_table(df_prev: pd.DataFrame, df_curr: pd.DataFrame, prev_month: s
                 "Ændring",
             ]
         ]
-        .sort_values(["FraMåned", "TilMåned", *get_change_report_key_columns()])
+        .sort_values(["FraMåned", "TilMåned", *key_columns])
         .reset_index(drop=True)
     )
 
