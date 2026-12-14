@@ -76,27 +76,39 @@ def _match_case(sd_client: SDClient, cases: list[dict], department_code: str,
     :return: The matching case, or ``None`` if none matches.
     """
     department_name = department.get("DepartmentName") or ""
+    named_cases = [
+        (case, (case.get("Ansaettelsessted") or {}).get("Navn"))
+        for case in cases
+        if (case.get("Ansaettelsessted") or {}).get("Navn")
+    ]
+    exact_matches = [case for case, name in named_cases if name == department_name]
+    if exact_matches:
+        return exact_matches[0]
+    prefix_matches = [
+        case for case, name in named_cases
+        if len(department_name) == 30 and name.startswith(department_name)
+    ]
+    if prefix_matches:
+        return prefix_matches[0] if len(prefix_matches) == 1 else None
+
     siblings = next((codes for codes in mapping.values() if department_code in codes), set())
-    sibling_departments: dict[str, dict | None] = {}
-    for case in cases:
-        name = (case.get("Ansaettelsessted") or {}).get("Navn")
-        if not name:
-            continue
-        matched = name == department_name or (
-            len(department_name) == 30 and name.startswith(department_name)
+    sibling_names: set[str] = set()
+    for sibling_code in siblings - {department_code}:
+        sibling = sd_client.department(institution=institution_id, code=sibling_code)
+        sibling_name = (sibling or {}).get("DepartmentName")
+        if sibling_name:
+            sibling_names.add(sibling_name)
+    exact_matches = [case for case, name in named_cases if name in sibling_names]
+    if exact_matches:
+        return exact_matches[0]
+    prefix_matches = [
+        case for case, name in named_cases
+        if any(
+            len(sibling_name) == 30 and name.startswith(sibling_name)
+            for sibling_name in sibling_names
         )
-        logger.info(msg=f"SBSYS case {case.get('Id')}: department match={matched}")
-        if matched:
-            return case
-        for sibling_code in siblings - {department_code}:
-            if sibling_code not in sibling_departments:
-                sibling_departments[sibling_code] = sd_client.department(
-                    institution=institution_id, code=sibling_code
-                )
-            sibling = sibling_departments[sibling_code]
-            if sibling and name == sibling.get("DepartmentName"):
-                return case
-    return None
+    ]
+    return prefix_matches[0] if len(prefix_matches) == 1 else None
 
 
 def _find_sbsys_case(sd_client: SDClient, sbsys_client: SbsysClient, cpr: str,
