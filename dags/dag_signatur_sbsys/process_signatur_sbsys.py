@@ -75,37 +75,27 @@ def _match_case(sd_client: SDClient, cases: list[dict], department_code: str,
 
     :return: The matching case, or ``None`` if none matches.
     """
-    department_name = department.get("DepartmentName") or ""
+    department_names = {department_name} if (department_name := department.get("DepartmentName")) else set()
+    siblings = next((codes for codes in mapping.values() if department_code in codes), set())
+    for sibling_code in siblings - {department_code}:
+        sibling = sd_client.department(institution=institution_id, code=sibling_code)
+        sibling_name = (sibling or {}).get("DepartmentName")
+        if sibling_name:
+            department_names.add(sibling_name)
+
     named_cases = [
         (case, (case.get("Ansaettelsessted") or {}).get("Navn"))
         for case in cases
         if (case.get("Ansaettelsessted") or {}).get("Navn")
     ]
-    exact_matches = [case for case, name in named_cases if name == department_name]
+    exact_matches = [case for case, name in named_cases if name in department_names]
     if exact_matches:
-        return exact_matches[0]
-    prefix_matches = [
-        case for case, name in named_cases
-        if len(department_name) == 30 and name.startswith(department_name)
-    ]
-    if prefix_matches:
-        return prefix_matches[0] if len(prefix_matches) == 1 else None
-
-    siblings = next((codes for codes in mapping.values() if department_code in codes), set())
-    sibling_names: set[str] = set()
-    for sibling_code in siblings - {department_code}:
-        sibling = sd_client.department(institution=institution_id, code=sibling_code)
-        sibling_name = (sibling or {}).get("DepartmentName")
-        if sibling_name:
-            sibling_names.add(sibling_name)
-    exact_matches = [case for case, name in named_cases if name in sibling_names]
-    if exact_matches:
-        return exact_matches[0]
+        return exact_matches[0] if len(exact_matches) == 1 else None
     prefix_matches = [
         case for case, name in named_cases
         if any(
-            len(sibling_name) == 30 and name.startswith(sibling_name)
-            for sibling_name in sibling_names
+            len(department_name) == 30 and name.startswith(department_name)
+            for department_name in department_names
         )
     ]
     return prefix_matches[0] if len(prefix_matches) == 1 else None
@@ -222,6 +212,8 @@ def _process_upload(sd_client: SDClient, sbsys_client: SbsysClient, upload_recor
     subcases = sbsys_client.get_delforloeb(sag_id=case["Id"])
     if not subcases:
         return StatusCode.FAILED, "No 'delforløb' found for case"
+    if len(subcases) != 1:
+        return StatusCode.FAILED, "Multiple 'delforløb' found; manual review required"
     response = sbsys_client.journalize_signatur(
         file=upload_record.file_data, filename=upload_record.file_name,
         mimetype=upload_record.file_mimetype, sag_id=case["Id"],
@@ -248,9 +240,10 @@ def process_uploads(sd_client: SDClient, sbsys_client: SbsysClient, database_hoo
     UploadModel = reflect_signatur_fileupload(engine=engine)
     with Session(bind=engine, expire_on_commit=False) as session:
         exception_count = 0
+        interrupted_count = 0
         while True:
             with session.begin():
-                recovered = (
+                interrupted = (
                     session.query(UploadModel)
                     .filter(
                         UploadModel.status == StatusCode.PROCESSING,
@@ -258,14 +251,16 @@ def process_uploads(sd_client: SDClient, sbsys_client: SbsysClient, database_hoo
                     )
                     .update(
                         values={
-                            UploadModel.status: StatusCode.RECEIVED,
+                            UploadModel.status: StatusCode.FAILED,
+                            UploadModel.message: "Interrupted; verify SBSYS before retrying",
                             UploadModel.updated_at: datetime.now(tz=timezone.utc),
                         },
                         synchronize_session=False,
                     )
                 )
-                if recovered:
-                    logger.info(msg=f"Returned {recovered} stale uploads to the queue")
+                if interrupted:
+                    interrupted_count += interrupted
+                    logger.warning(msg=f"Marked {interrupted} stale uploads for manual review")
                 pending_record = (
                     session.query(UploadModel)
                     .filter(UploadModel.status == StatusCode.RECEIVED)
@@ -283,8 +278,11 @@ def process_uploads(sd_client: SDClient, sbsys_client: SbsysClient, database_hoo
                     pending_record = None
             if pending_record is None:
                 logger.info(msg="No more Signatur uploads to process")
-                if exception_count:
-                    raise RuntimeError(f"{exception_count} Signatur uploads failed with exceptions")
+                if exception_count or interrupted_count:
+                    raise RuntimeError(
+                        f"{exception_count} Signatur uploads failed with exceptions; "
+                        f"{interrupted_count} interrupted uploads require manual review"
+                    )
                 return
 
             logger.info(msg=f"Picked up upload {pending_record.id}")

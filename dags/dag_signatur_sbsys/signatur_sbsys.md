@@ -15,15 +15,17 @@ journaliserer dem på den tilhørende personalesag i SBSYS.
   Personaleweb til at finde eller oprette personalesagen. Ved fund kontrolleres
   SBSYS efter 5 sekunder og, hvis ingen sag matcher, én sidste gang efter
   yderligere 30 sekunder. De samme organisationsoplysninger genbruges.
-- Journaliserer PDF'en i SBSYS og gemmer resultatstatus i uploadens databasepost.
+- Journaliserer kun PDF'en i SBSYS, hvis sagen har præcis ét delforløb.
+  Ved flere delforløb markeres uploadet som `FAILED` til manuel afklaring.
+  Resultatstatus gemmes i uploadens databasepost.
 - Behandler resten af køen efter en uventet fejl på et upload, gemmer uploadet
   som `FAILED` og fejler DAG-kørslen, når køen er tom, hvis mindst ét upload
   gav en exception. `FAILED_TRY_AGAIN` bliver ikke automatisk behandlet igen
   af denne DAG.
-- Sætter uploads, der har været `PROCESSING` i over 30 minutter, tilbage til
-  `RECEIVED`, så de kan behandles igen efter et afbrudt forsøg. Hvis
-  journalisering lykkes, men status ikke gemmes før et afbrud, kan et senere
-  genforsøg journalisere samme dokument igen.
+- Markerer uploads, der har været `PROCESSING` i over 30 minutter, som
+  `FAILED` og fejler DAG-kørslen. Kontroller først i SBSYS, om dokumentet
+  allerede blev journaliseret, før et sådant upload sættes tilbage til
+  `RECEIVED` manuelt. Automatisk genbehandling kan ellers give dubletter.
 
 **Dataflow:** Signatur sender CPR, ansættelse, institutionskode og PDF til
 `sbsys-ekstern` API, som opretter upload-posten i Signaturs database
