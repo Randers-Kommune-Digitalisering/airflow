@@ -71,6 +71,8 @@ class SDClient:
         )
         if root.getroottree().docinfo.doctype:
             raise ValueError("SD XML response must not contain a DTD")
+        if root.xpath("descendant-or-self::*[local-name()='Fault']"):
+            raise ValueError("SD API returned a fault")
         return {etree.QName(root).localname: self._xml_value(root)}
 
     def employment(self, cpr: str, employment_id: str, institution: str) -> dict | None:
