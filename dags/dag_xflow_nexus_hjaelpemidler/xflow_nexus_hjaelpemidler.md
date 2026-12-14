@@ -68,7 +68,7 @@ Eksempel:
 
 ## Schedule
 
-Tidsplanen er sat op til at køre automatisk med følgende interval:
+Kørsler udløses normalt via Airflow API'et af brugeren `svc-airflow-api`, som har rollen `ApiTrigger`. Den planlagte kørsel er kun en sikkerhedsmekanisme, hvis API-udløsningen ikke sker:
 
-- **Tidspunkt:** hver hele time fra kl. 06:00 til og med 16:00, mandag til fredag, i `Europe/Copenhagen`.
-- **Cron syntax:** `0 6-16 * * 1-5`
+- **Tidspunkt:** én gang dagligt kl. 18:00, mandag til fredag, i `Europe/Copenhagen`.
+- **Cron syntax:** `0 18 * * 1-5`
