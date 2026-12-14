@@ -5,9 +5,9 @@ from datetime import datetime, timedelta, timezone
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 from sqlalchemy.orm import Session
 
-from dag_absence_post_routing_and_journalize.sbsys_client import SbsysClient
 from dag_signatur_sbsys.model import SignaturUpload, StatusCode, reflect_signatur_fileupload
 from dag_signatur_sbsys.rpa import check_personnel_case
+from dag_signatur_sbsys.sbsys_client import SbsysClient
 from dag_signatur_sbsys.sd_client import SDClient
 
 
@@ -77,18 +77,23 @@ def _match_case(sd_client: SDClient, cases: list[dict], department_code: str,
     """
     department_name = department.get("DepartmentName") or ""
     siblings = next((codes for codes in mapping.values() if department_code in codes), set())
+    sibling_departments: dict[str, dict | None] = {}
     for case in cases:
         name = (case.get("Ansaettelsessted") or {}).get("Navn")
         if not name:
             continue
-        matched = name in department_name or (
+        matched = name == department_name or (
             len(department_name) == 30 and name.startswith(department_name)
         )
         logger.info(msg=f"SBSYS case {case.get('Id')}: department match={matched}")
         if matched:
             return case
         for sibling_code in siblings - {department_code}:
-            sibling = sd_client.department(institution=institution_id, code=sibling_code)
+            if sibling_code not in sibling_departments:
+                sibling_departments[sibling_code] = sd_client.department(
+                    institution=institution_id, code=sibling_code
+                )
+            sibling = sibling_departments[sibling_code]
             if sibling and name == sibling.get("DepartmentName"):
                 return case
     return None
@@ -124,7 +129,8 @@ def _find_sbsys_case(sd_client: SDClient, sbsys_client: SbsysClient, cpr: str,
 
 
 def _fetch_personalesag(sd_client: SDClient, sbsys_client: SbsysClient, cpr: str,
-                        employment_id: str, institution_id: str) -> tuple[dict | None, str | None]:
+                        employment_id: str, institution_id: str,
+                        personaleweb_credentials: tuple[str, str]) -> tuple[dict | None, str | None]:
     """
     Fetch the active personnel case for a given SD employment.
 
@@ -137,6 +143,7 @@ def _fetch_personalesag(sd_client: SDClient, sbsys_client: SbsysClient, cpr: str
     :param cpr: CPR number of the person.
     :param employment_id: Employment ID in SD.
     :param institution_id: Institution identifier.
+    :param personaleweb_credentials: Login for the Personaleweb browser robot.
 
     :return: The matched case and no error, or no case and an error message.
     """
@@ -160,7 +167,7 @@ def _fetch_personalesag(sd_client: SDClient, sbsys_client: SbsysClient, cpr: str
         return matched, None
     if not check_personnel_case(
         cpr=cpr, employment_id=employment_id,
-        username=sd_client.robot_username, password=sd_client.robot_password,
+        username=personaleweb_credentials[0], password=personaleweb_credentials[1],
     ):
         return None, error
     time.sleep(5)
@@ -179,25 +186,28 @@ def _fetch_personalesag(sd_client: SDClient, sbsys_client: SbsysClient, cpr: str
     )
 
 
-def _process_upload(sd_client: SDClient, sbsys_client: SbsysClient, upload_record: SignaturUpload) -> tuple[StatusCode, str]:
+def _process_upload(sd_client: SDClient, sbsys_client: SbsysClient, upload_record: SignaturUpload,
+                    personaleweb_credentials: tuple[str, str]) -> tuple[StatusCode, str]:
     """
     Process a single Signatur upload and journalize it in SBSYS.
 
     :param sd_client: Client used to locate the employment department.
     :param sbsys_client: Client used to locate the case and upload the file.
     :param upload_record: Upload record being processed.
+    :param personaleweb_credentials: Login for the Personaleweb browser robot.
 
     :return: The resulting status and message to store on the record.
     """
     case, error = _fetch_personalesag(
         sd_client=sd_client, sbsys_client=sbsys_client, cpr=upload_record.cpr,
         employment_id=upload_record.employment, institution_id=upload_record.institutionIdentifier,
+        personaleweb_credentials=personaleweb_credentials,
     )
     if not case:
         logger.warning(msg=f"Upload {upload_record.id}: personnel case lookup failed")
         return StatusCode.FAILED_TRY_AGAIN, error or "Personnel case not found"
     logger.info(msg=f"Upload {upload_record.id}: matched SBSYS case {case.get('Id')}")
-    subcases = sbsys_client.get_signatur_subcases(sag_id=case["Id"])
+    subcases = sbsys_client.get_delforloeb(sag_id=case["Id"])
     if not subcases:
         return StatusCode.FAILED, "No 'delforløb' found for case"
     response = sbsys_client.journalize_signatur(
@@ -210,13 +220,15 @@ def _process_upload(sd_client: SDClient, sbsys_client: SbsysClient, upload_recor
     return StatusCode.SUCCESS, "File was uploaded successfully"
 
 
-def process_uploads(sd_client: SDClient, sbsys_client: SbsysClient, database_hook: PostgresHook) -> None:
+def process_uploads(sd_client: SDClient, sbsys_client: SbsysClient, database_hook: PostgresHook,
+                    personaleweb_credentials: tuple[str, str]) -> None:
     """
     Process pending uploads and fail the DAG after any unexpected processing errors.
 
     :param sd_client: Client used to look up SD employments and departments.
     :param sbsys_client: Client used for SBSYS cases and journalization.
     :param database_hook: Database hook for the Signatur upload table.
+    :param personaleweb_credentials: Login for the Personaleweb browser robot.
 
     :raises RuntimeError: If one or more uploads raised an exception during processing.
     """
@@ -267,6 +279,7 @@ def process_uploads(sd_client: SDClient, sbsys_client: SbsysClient, database_hoo
             try:
                 status, message = _process_upload(
                     sd_client=sd_client, sbsys_client=sbsys_client, upload_record=pending_record,
+                    personaleweb_credentials=personaleweb_credentials,
                 )
             except Exception as exc:
                 logger.error(msg=f"Upload {pending_record.id}: processing failed ({type(exc).__name__})")

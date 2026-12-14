@@ -4,8 +4,8 @@ from airflow.hooks.base import BaseHook
 from airflow.operators.python import PythonOperator
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 
-from dag_absence_post_routing_and_journalize.sbsys_client import SbsysClient
 from dag_signatur_sbsys.process_signatur_sbsys import process_uploads
+from dag_signatur_sbsys.sbsys_client import SbsysClient
 from dag_signatur_sbsys.sd_client import SDClient
 from utils.config import DEFAULT_DAG_ARGS
 
@@ -14,10 +14,17 @@ def run_signatur_sbsys() -> None:
     """
     Create the SD, SBSYS, and database clients and process pending uploads.
     """
-    sd_client = SDClient(BaseHook.get_connection("sd_personaleweb"))
+    sd_client = SDClient(BaseHook.get_connection("sd_silkeborgdata"))
+    personaleweb_connection = BaseHook.get_connection("sd_personaleweb")
+    if not personaleweb_connection.login or not personaleweb_connection.password:
+        raise ValueError("SD Personaleweb login and password are required")
+    personaleweb_credentials = (personaleweb_connection.login, personaleweb_connection.password)
     sbsys_client = SbsysClient(BaseHook.get_connection("sbsys_api_prod"))
     database_hook = PostgresHook(postgres_conn_id="sbsys_ekstern")
-    process_uploads(sd_client=sd_client, sbsys_client=sbsys_client, database_hook=database_hook)
+    process_uploads(
+        sd_client=sd_client, sbsys_client=sbsys_client, database_hook=database_hook,
+        personaleweb_credentials=personaleweb_credentials,
+    )
 
 
 with DAG(

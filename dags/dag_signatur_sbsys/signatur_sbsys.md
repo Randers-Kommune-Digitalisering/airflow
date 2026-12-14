@@ -59,17 +59,25 @@ Bruges til opslag af personalesager og journalisering af PDF'er.
   Password (Client Secret)
 - Extra-felterne `token_url`, `username` og `password` til SBSYS-login
 
+**SD API:**
+- **`sd_silkeborgdata`**
+
+**Conn Type:** HTTP
+
+Bruges til opslag af ansættelse, afdeling og organisation i SD API.
+
+*Required felter*:
+- Connection id, Host (HTTPS SD API-base-URL), Login og Password
+
 **SD Personaleweb:**
 - **`sd_personaleweb`**
 
 **Conn Type:** Generic
 
-Bruges til opslag i SD API og login i Personaleweb-robotten.
+Bruges kun til login i Personaleweb-robotten.
 
 *Required felter*:
-- Connection id, Host (HTTPS SD API-base-URL), Login og Password
-- Samme Login og Password bruges til SD API og Personaleweb; der kræves
-  ingen særskilte robot-felter i Extra
+- Connection id, Host (Personaleweb-URL), Login og Password
 
 ## Schedule
 

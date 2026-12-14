@@ -11,18 +11,16 @@ class SDClient:
         """
         Initialize the HTTPS client with credentials from an Airflow connection.
 
-        :param connection: SD Personaleweb connection.
+        :param connection: SD API connection.
 
         :raises ValueError: If the URL is not HTTPS or credentials are missing.
         """
-        self.base_url = connection.host.rstrip("/")
+        self.base_url = (connection.host or "").rstrip("/")
         if not self.base_url.startswith("https://"):
-            raise ValueError("SD Personaleweb URL must use HTTPS")
+            raise ValueError("SD API URL must use HTTPS")
         if not connection.login or not connection.password:
-            raise ValueError("SD Personaleweb login and password are required")
+            raise ValueError("SD API login and password are required")
         self.auth = (connection.login, connection.password)
-        self.robot_username = connection.login
-        self.robot_password = connection.password
         self.session = requests.Session()
         self._organizations: dict[str, list[dict]] = {}
 
