@@ -22,6 +22,7 @@ class SDClient:
             raise ValueError("SD API login and password are required")
         self.auth = (connection.login, connection.password)
         self.session = requests.Session()
+        self._departments: dict[tuple[str, str], dict | None] = {}
         self._organizations: dict[str, list[dict]] = {}
 
     def _xml_value(self, element: etree._Element) -> dict | str | None:
@@ -121,6 +122,9 @@ class SDClient:
 
         :raises ValueError: If SD returns multiple departments with the same identifier.
         """
+        key = (institution, code)
+        if key in self._departments:
+            return self._departments[key]
         today = pendulum.now("Europe/Copenhagen").strftime("%d.%m.%Y")
         departments = (self._request("POST", "GetDepartment20080201", {
             "InstitutionIdentifier": institution,
@@ -134,7 +138,9 @@ class SDClient:
         matches = [item for item in departments if item.get("DepartmentIdentifier") == code]
         if len(matches) > 1:
             raise ValueError("SD returned multiple departments for an identifier")
-        return matches[0] if matches else None
+        result = matches[0] if matches else None
+        self._departments[key] = result
+        return result
 
     def organization(self, institution: str) -> list[dict]:
         """
